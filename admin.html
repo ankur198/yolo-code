@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin - Ticket System</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg: #0f0f0f;
+            --card-bg: #1a1a1a;
+            --primary: #00d4aa;
+            --secondary: #ff6b6b;
+            --text: #e0e0e0;
+            --text-dim: #888888;
+            --border: #333333;
+            --low: #6b7280;
+            --medium: #fbbf24;
+            --high: #ef4444;
+            --open: #3b82f6;
+            --in-progress: #8b5cf6;
+            --resolved: #10b981;
+            --closed: #6b7280;
+        }
+
+        body {
+            font-family: 'JetBrains Mono', monospace;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 24px;
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 32px;
+            padding-bottom: 24px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .header-left h1 {
+            font-size: 1.75rem;
+            font-weight: 700;
+            color: var(--primary);
+            margin-bottom: 4px;
+        }
+
+        .header-left p {
+            color: var(--text-dim);
+            font-size: 0.8rem;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 12px;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+            margin-bottom: 32px;
+        }
+
+        .stat-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 20px;
+        }
+
+        .stat-card h3 {
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+
+        .stat-card .value {
+            font-size: 2rem;
+            font-weight: 700;
+        }
+
+        .stat-card.total .value { color: var(--primary); }
+        .stat-card.open .value { color: var(--open); }
+        .stat-card.progress .value { color: var(--in-progress); }
+        .stat-card.resolved .value { color: var(--resolved); }
+
+        .controls-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .filter-group {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .filter-group label {
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+        }
+
+        select, input {
+            padding: 10px 14px;
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--text);
+            font-family: inherit;
+            font-size: 0.85rem;
+        }
+
+        select:focus, input:focus {
+            outline: none;
+            border-color: var(--primary);
+        }
+
+        .search-input {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 24px;
+        }
+
+        .ticket-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .ticket {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 16px;
+            transition: border-color 0.2s;
+        }
+
+        .ticket:hover {
+            border-color: var(--text-dim);
+        }
+
+        .ticket-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 8px;
+            gap: 12px;
+        }
+
+        .ticket-id {
+            font-size: 0.7rem;
+            color: var(--text-dim);
+            margin-right: 8px;
+        }
+
+        .ticket-title {
+            font-weight: 600;
+            font-size: 0.95rem;
+            word-break: break-word;
+        }
+
+        .ticket-meta {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-shrink: 0;
+            flex-wrap: wrap;
+        }
+
+        .badge {
+            font-size: 0.65rem;
+            padding: 4px 8px;
+            border-radius: 4px;
+            text-transform: uppercase;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+
+        .badge.priority-low { background: rgba(107, 114, 128, 0.2); color: var(--low); }
+        .badge.priority-medium { background: rgba(251, 191, 36, 0.2); color: var(--medium); }
+        .badge.priority-high { background: rgba(239, 68, 68, 0.2); color: var(--high); }
+
+        .badge.status-open { background: rgba(59, 130, 246, 0.2); color: var(--open); }
+        .badge.status-in-progress { background: rgba(139, 92, 246, 0.2); color: var(--in-progress); }
+        .badge.status-resolved { background: rgba(16, 185, 129, 0.2); color: var(--resolved); }
+        .badge.status-closed { background: rgba(107, 114, 128, 0.2); color: var(--closed); }
+
+        .ticket-desc {
+            font-size: 0.85rem;
+            color: var(--text-dim);
+            margin-bottom: 12px;
+            word-break: break-word;
+        }
+
+        .ticket-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .ticket-time {
+            font-size: 0.7rem;
+            color: var(--text-dim);
+            opacity: 0.6;
+        }
+
+        .ticket-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .btn {
+            padding: 8px 12px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: transparent;
+            color: var(--text);
+            font-family: inherit;
+            font-size: 0.75rem;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .btn:hover {
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: var(--bg);
+        }
+
+        .btn-primary:hover {
+            background: #00b894;
+            border-color: #00b894;
+            color: var(--bg);
+        }
+
+        .btn-danger {
+            border-color: var(--secondary);
+            color: var(--secondary);
+        }
+
+        .btn-danger:hover {
+            background: var(--secondary);
+            color: var(--bg);
+        }
+
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.7);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            padding: 20px;
+        }
+
+        .modal-overlay.active {
+            display: flex;
+        }
+
+        .modal {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 24px;
+            width: 100%;
+            max-width: 500px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        .modal h2 {
+            font-size: 1.1rem;
+            margin-bottom: 20px;
+            color: var(--text);
+        }
+
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .form-group input,
+        .form-group textarea,
+        .form-group select {
+            width: 100%;
+            padding: 12px 14px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--text);
+            font-family: inherit;
+            font-size: 0.9rem;
+        }
+
+        .form-group input:focus,
+        .form-group textarea:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(0, 212, 170, 0.15);
+        }
+
+        .form-group textarea {
+            resize: vertical;
+            min-height: 100px;
+        }
+
+        .modal-actions {
+            display: flex;
+            gap: 12px;
+            margin-top: 20px;
+        }
+
+        .modal-actions .btn {
+            flex: 1;
+            padding: 12px;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--text-dim);
+        }
+
+        .empty-state svg {
+            width: 48px;
+            height: 48px;
+            margin-bottom: 16px;
+            opacity: 0.3;
+        }
+
+        .back-link {
+            color: var(--text-dim);
+            text-decoration: none;
+            font-size: 0.85rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .back-link:hover {
+            color: var(--primary);
+        }
+
+        @media (max-width: 768px) {
+            header {
+                flex-direction: column;
+                gap: 16px;
+                align-items: flex-start;
+            }
+
+            .controls-bar {
+                flex-direction: column;
+            }
+
+            .filter-group {
+                width: 100%;
+            }
+
+            .filter-group select,
+            .filter-group input {
+                flex: 1;
+            }
+
+            .ticket-header {
+                flex-direction: column;
+            }
+
+            .ticket-meta {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="header-left">
+                <h1>⬡ Admin Panel</h1>
+                <p>Manage and track all support tickets</p>
+            </div>
+            <div class="header-actions">
+                <a href="index.html" class="back-link">← Back to Tickets</a>
+            </div>
+        </header>
+
+        <div class="stats-grid" id="statsGrid">
+            <div class="stat-card total">
+                <h3>Total Tickets</h3>
+                <div class="value" id="statTotal">-</div>
+            </div>
+            <div class="stat-card open">
+                <h3>Open</h3>
+                <div class="value" id="statOpen">-</div>
+            </div>
+            <div class="stat-card progress">
+                <h3>In Progress</h3>
+                <div class="value" id="statProgress">-</div>
+            </div>
+            <div class="stat-card resolved">
+                <h3>Resolved</h3>
+                <div class="value" id="statResolved">-</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="controls-bar">
+                <div class="filter-group">
+                    <label>Status</label>
+                    <select id="filterStatus">
+                        <option value="all">All</option>
+                        <option value="open">Open</option>
+                        <option value="in-progress">In Progress</option>
+                        <option value="resolved">Resolved</option>
+                        <option value="closed">Closed</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label>Priority</label>
+                    <select id="filterPriority">
+                        <option value="all">All</option>
+                        <option value="high">High</option>
+                        <option value="medium">Medium</option>
+                        <option value="low">Low</option>
+                    </select>
+                </div>
+                <div class="filter-group" style="flex: 1;">
+                    <input type="text" id="searchInput" class="search-input" placeholder="Search tickets...">
+                </div>
+            </div>
+
+            <div id="ticketList" class="ticket-list">
+                <div class="empty-state">Loading...</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalOverlay">
+        <div class="modal">
+            <h2>Edit Ticket</h2>
+            <form id="editForm">
+                <input type="hidden" id="editId">
+                <div class="form-group">
+                    <label for="editTitle">Title</label>
+                    <input type="text" id="editTitle" required>
+                </div>
+                <div class="form-group">
+                    <label for="editDesc">Description</label>
+                    <textarea id="editDesc" required></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="editPriority">Priority</label>
+                    <select id="editPriority">
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="editStatus">Status</label>
+                    <select id="editStatus">
+                        <option value="open">Open</option>
+                        <option value="in-progress">In Progress</option>
+                        <option value="resolved">Resolved</option>
+                        <option value="closed">Closed</option>
+                    </select>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        let db = null;
+
+        async function initDB() {
+            const SQL = await initSqlJs({
+                locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/${file}`
+            });
+
+            const savedData = localStorage.getItem('ticketDb');
+            if (savedData) {
+                const data = new Uint8Array(JSON.parse(savedData));
+                db = new SQL.Database(data);
+            } else {
+                db = new SQL.Database();
+            }
+
+            try {
+                db.run(`ALTER TABLE tickets ADD COLUMN status TEXT DEFAULT 'open'`);
+            } catch (e) {}
+
+            saveDb();
+            loadStats();
+            loadTickets();
+
+            document.getElementById('filterStatus').addEventListener('change', loadTickets);
+            document.getElementById('filterPriority').addEventListener('change', loadTickets);
+            document.getElementById('searchInput').addEventListener('input', loadTickets);
+            document.getElementById('editForm').addEventListener('submit', saveEdit);
+        }
+
+        function saveDb() {
+            const data = db.export();
+            const arr = Array.from(data);
+            localStorage.setItem('ticketDb', JSON.stringify(arr));
+        }
+
+        function loadStats() {
+            const total = db.exec("SELECT COUNT(*) FROM tickets")[0]?.values[0][0] || 0;
+            const open = db.exec("SELECT COUNT(*) FROM tickets WHERE status = 'open'")[0]?.values[0][0] || 0;
+            const progress = db.exec("SELECT COUNT(*) FROM tickets WHERE status = 'in-progress'")[0]?.values[0][0] || 0;
+            const resolved = db.exec("SELECT COUNT(*) FROM tickets WHERE status = 'resolved'")[0]?.values[0][0] || 0;
+
+            document.getElementById('statTotal').textContent = total;
+            document.getElementById('statOpen').textContent = open;
+            document.getElementById('statProgress').textContent = progress;
+            document.getElementById('statResolved').textContent = resolved;
+        }
+
+        function loadTickets() {
+            const statusFilter = document.getElementById('filterStatus').value;
+            const priorityFilter = document.getElementById('filterPriority').value;
+            const search = document.getElementById('searchInput').value.trim();
+
+            let query = `
+                SELECT id, title, description, priority, status, created_at 
+                FROM tickets 
+                WHERE 1=1
+            `;
+            const params = [];
+
+            if (statusFilter !== 'all') {
+                query += ` AND status = ?`;
+                params.push(statusFilter);
+            }
+
+            if (priorityFilter !== 'all') {
+                query += ` AND priority = ?`;
+                params.push(priorityFilter);
+            }
+
+            if (search) {
+                query += ` AND (title LIKE ? OR description LIKE ?)`;
+                params.push(`%${search}%`, `%${search}%`);
+            }
+
+            query += ` ORDER BY created_at DESC`;
+
+            const result = db.exec(query, params);
+            const container = document.getElementById('ticketList');
+
+            if (result.length === 0 || result[0].values.length === 0) {
+                container.innerHTML = `
+                    <div class="empty-state">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                            <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+                        </svg>
+                        <p>No tickets found</p>
+                    </div>
+                `;
+                return;
+            }
+
+            const tickets = result[0].values;
+            container.innerHTML = tickets.map(([id, title, desc, priority, status, created]) => `
+                <div class="ticket" data-id="${id}">
+                    <div class="ticket-header">
+                        <div>
+                            <span class="ticket-id">#${id}</span>
+                            <span class="ticket-title">${escapeHtml(title)}</span>
+                        </div>
+                        <div class="ticket-meta">
+                            <span class="badge status-${status}">${formatStatus(status)}</span>
+                            <span class="badge priority-${priority}">${priority}</span>
+                        </div>
+                    </div>
+                    <p class="ticket-desc">${escapeHtml(desc)}</p>
+                    <div class="ticket-footer">
+                        <span class="ticket-time">${formatDate(created)}</span>
+                        <div class="ticket-actions">
+                            <button class="btn" onclick="quickStatus(${id}, 'in-progress')">Progress</button>
+                            <button class="btn" onclick="quickStatus(${id}, 'resolved')">Resolve</button>
+                            <button class="btn" onclick="openEdit(${id})">Edit</button>
+                            <button class="btn btn-danger" onclick="deleteTicket(${id})">Delete</button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function formatDate(dateStr) {
+            const date = new Date(dateStr);
+            return date.toLocaleDateString('en-US', { 
+                month: 'short', 
+                day: 'numeric', 
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        function formatStatus(status) {
+            const map = {
+                'open': 'Open',
+                'in-progress': 'In Progress',
+                'resolved': 'Resolved',
+                'closed': 'Closed'
+            };
+            return map[status] || status;
+        }
+
+        function quickStatus(id, status) {
+            db.run('UPDATE tickets SET status = ? WHERE id = ?', [status, id]);
+            saveDb();
+            loadStats();
+            loadTickets();
+        }
+
+        function openEdit(id) {
+            const result = db.exec('SELECT id, title, description, priority, status FROM tickets WHERE id = ?', [id]);
+            if (result.length === 0) return;
+
+            const [ticketId, title, desc, priority, status] = result[0].values[0];
+            document.getElementById('editId').value = ticketId;
+            document.getElementById('editTitle').value = title;
+            document.getElementById('editDesc').value = desc;
+            document.getElementById('editPriority').value = priority;
+            document.getElementById('editStatus').value = status || 'open';
+
+            document.getElementById('modalOverlay').classList.add('active');
+        }
+
+        function closeModal() {
+            document.getElementById('modalOverlay').classList.remove('active');
+        }
+
+        function saveEdit(e) {
+            e.preventDefault();
+
+            const id = document.getElementById('editId').value;
+            const title = document.getElementById('editTitle').value.trim();
+            const desc = document.getElementById('editDesc').value.trim();
+            const priority = document.getElementById('editPriority').value;
+            const status = document.getElementById('editStatus').value;
+
+            if (!title || !desc) return;
+
+            db.run(
+                'UPDATE tickets SET title = ?, description = ?, priority = ?, status = ? WHERE id = ?',
+                [title, desc, priority, status, id]
+            );
+
+            saveDb();
+            closeModal();
+            loadStats();
+            loadTickets();
+        }
+
+        function deleteTicket(id) {
+            if (!confirm('Delete this ticket?')) return;
+            db.run('DELETE FROM tickets WHERE id = ?', [id]);
+            saveDb();
+            loadStats();
+            loadTickets();
+        }
+
+        document.getElementById('modalOverlay').addEventListener('click', function(e) {
+            if (e.target === this) closeModal();
+        });
+
+        initDB();
+    </script>
+</body>
+</html>
